@@ -45,6 +45,8 @@ interface SpeechRecognitionInstance {
   lang: string
   interimResults: boolean
   continuous: boolean
+  onstart?: (() => void) | null
+  onspeechstart?: (() => void) | null
   onresult: ((event: SpeechRecognitionEventLike) => void) | null
   onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null
   onend: (() => void) | null
@@ -155,13 +157,21 @@ export function VelayVoiceModule({
 
     try {
       const rec = new SpeechRec()
-      rec.lang = 'es-419'
+      rec.lang = 'es-ES'
       rec.interimResults = true
       rec.continuous = true
       capturedSpeechRef.current = ''
       recognitionRef.current = rec
-      setIsListening(true)
-      setVoiceStatus('Escuchando... habla ahora y vuelve a tocar el micrófono para finalizar.')
+      setVoiceStatus('Iniciando micrófono...')
+
+      rec.onstart = () => {
+        setIsListening(true)
+        setVoiceStatus('Micrófono activo · Habla ahora y vuelve a tocar la esfera para terminar.')
+      }
+
+      rec.onspeechstart = () => {
+        setVoiceStatus('Voz detectada · Transcribiendo en tiempo real...')
+      }
 
       rec.onresult = (event) => {
         const parts: string[] = []
@@ -315,6 +325,14 @@ export function VelayVoiceModule({
                   ? voiceStatus
                   : 'Toca la esfera del micrófono para hablar (Chrome/Edge) o escribe tu horario, cupos y platos del día.'}
               </p>
+              {voiceWarning && (
+                <p
+                  role="alert"
+                  className="mt-2 rounded-xl border border-[#C8102E] bg-[#191919] px-3 py-2 text-xs font-semibold text-[#FFFFFF]"
+                >
+                  {voiceWarning}
+                </p>
+              )}
             </div>
           </div>
 
