@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -28,15 +28,29 @@ interface VelayVoiceModuleProps {
   onPreviewAsTourist: () => void
 }
 
+interface SpeechRecognitionResultItem {
+  isFinal?: boolean
+  0: { transcript: string }
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultItem>
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error?: string
+}
+
 interface SpeechRecognitionInstance {
   lang: string
   interimResults: boolean
   continuous: boolean
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-  onerror: (() => void) | null
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null
   onend: (() => void) | null
   start: () => void
   stop: () => void
+  abort?: () => void
 }
 
 const STEPS = [
@@ -60,7 +74,21 @@ export function VelayVoiceModule({
   const [publishedAt, setPublishedAt] = useState<string | null>(null)
   const [isListening, setIsListening] = useState(false)
   const [isEditingStep3, setIsEditingStep3] = useState(true)
+  const [highlightStep3, setHighlightStep3] = useState(false)
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null)
   const [voiceWarning, setVoiceWarning] = useState<string | null>(null)
+
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null)
+  const capturedSpeechRef = useRef<string>('')
+  const step3Ref = useRef<HTMLDivElement | null>(null)
+  const spotsInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop()
+      recognitionRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     setExtraction(null)
@@ -96,8 +124,23 @@ export function VelayVoiceModule({
     })
   }
 
-  const handleStartMicrophone = () => {
+  const handleToggleMicrophone = () => {
     setVoiceWarning(null)
+
+    // Si ya está grabando, detener limpiamente
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop()
+      setVoiceStatus('Procesando lo dictado...')
+      return
+    }
+
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setVoiceWarning(
+        'El micrófono requiere contexto seguro (abre la app en http://localhost:5173 o HTTPS, no por IP local HTTP).',
+      )
+      return
+    }
+
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance
       webkitSpeechRecognition?: new () => SpeechRecognitionInstance
@@ -105,34 +148,80 @@ export function VelayVoiceModule({
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition
     if (!SpeechRec) {
       setVoiceWarning(
-        'Dictado nativo no disponible en este navegador. Usa el texto o cualquiera de los ejemplos guiados debajo.',
+        'Este navegador no soporta reconocimiento de voz nativo (usa Google Chrome o Microsoft Edge, o escribe/usa los ejemplos guiados debajo).',
       )
       return
     }
+
     try {
       const rec = new SpeechRec()
-      rec.lang = 'es-BO'
-      rec.interimResults = false
-      rec.continuous = false
+      rec.lang = 'es-419'
+      rec.interimResults = true
+      rec.continuous = true
+      capturedSpeechRef.current = ''
+      recognitionRef.current = rec
       setIsListening(true)
+      setVoiceStatus('Escuchando... habla ahora y vuelve a tocar el micrófono para finalizar.')
+
       rec.onresult = (event) => {
-        const spoken = event.results?.[0]?.[0]?.transcript ?? ''
-        if (spoken) {
-          setTranscript(spoken)
-          handleAnalyze(spoken)
+        const parts: string[] = []
+        for (let i = 0; i < event.results.length; i += 1) {
+          const chunk = event.results[i]?.[0]?.transcript?.trim()
+          if (chunk) parts.push(chunk)
+        }
+        const combined = parts.join(' ').trim()
+        if (combined) {
+          capturedSpeechRef.current = combined
+          setTranscript(combined)
+          setVoiceStatus('Transcribiendo tu voz en tiempo real...')
         }
       }
-      rec.onerror = () => {
+
+      rec.onerror = (event) => {
+        const code = event?.error ?? 'unknown'
+        if (code === 'aborted') return
         setIsListening(false)
+        setVoiceStatus(null)
+        recognitionRef.current = null
+
+        const messages: Record<string, string> = {
+          'not-allowed':
+            'Permiso de micrófono bloqueado. Haz clic en el icono de candado/micrófono de la barra de direcciones y permite el acceso.',
+          'service-not-allowed':
+            'El navegador bloqueó el servicio de voz. Verifica permisos de micrófono en Windows y el navegador.',
+          network:
+            'El motor de voz del navegador devolvió error de red (común en Brave o sin internet). Prueba en Google Chrome/Edge con conexión o edita el texto debajo.',
+          'no-speech':
+            'No se detectó voz en el micrófono. Verifica que el micrófono correcto esté seleccionado en Windows y vuelve a tocar el botón.',
+          'audio-capture':
+            'No se encontró ningún micrófono activo conectado al equipo.',
+        }
         setVoiceWarning(
-          'No se detectó micrófono activo. Puedes editar el mensaje o usar un ejemplo guiado.',
+          messages[code] ??
+            `Error de micrófono (${code}). Puedes escribir el mensaje o usar un ejemplo guiado.`,
         )
       }
-      rec.onend = () => setIsListening(false)
+
+      rec.onend = () => {
+        setIsListening(false)
+        recognitionRef.current = null
+        const finalSpoken = capturedSpeechRef.current.trim()
+        if (finalSpoken) {
+          setVoiceStatus('Voz capturada e interpretada. Revisa los datos antes de confirmar.')
+          handleAnalyze(finalSpoken)
+        } else {
+          setVoiceStatus(null)
+        }
+      }
+
       rec.start()
     } catch {
       setIsListening(false)
-      setVoiceWarning('No fue posible iniciar grabación; usa el campo de texto.')
+      setVoiceStatus(null)
+      recognitionRef.current = null
+      setVoiceWarning(
+        'No fue posible iniciar la grabación. Verifica permisos de micrófono o usa el cuadro de texto.',
+      )
     }
   }
 
@@ -159,9 +248,24 @@ export function VelayVoiceModule({
   }
 
   const handleResetVoice = () => {
+    recognitionRef.current?.stop()
+    recognitionRef.current = null
+    setIsListening(false)
+    setVoiceStatus(null)
+    setVoiceWarning(null)
     setExtraction(null)
     setDraft(null)
     setPublishedAt(null)
+  }
+
+  const handleFocusStep3 = () => {
+    setIsEditingStep3(true)
+    setHighlightStep3(true)
+    setTimeout(() => {
+      step3Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      spotsInputRef.current?.focus()
+    }, 50)
+    setTimeout(() => setHighlightStep3(false), 1800)
   }
 
   return (
@@ -176,9 +280,16 @@ export function VelayVoiceModule({
             {/* Micrófono protagonista sobre esfera óptica de cristal con reflejo rojo */}
             <button
               type="button"
-              onClick={handleStartMicrophone}
-              aria-label="Cuéntanos cómo atenderás hoy — activar micrófono"
-              className="optical-orb flex h-20 w-20 shrink-0 items-center justify-center transition-transform hover:scale-105"
+              onClick={handleToggleMicrophone}
+              aria-pressed={isListening}
+              aria-label={
+                isListening
+                  ? 'Detener grabación de micrófono'
+                  : 'Cuéntanos cómo atenderás hoy — activar micrófono'
+              }
+              className={`optical-orb flex h-20 w-20 shrink-0 items-center justify-center transition-transform hover:scale-105 ${
+                isListening ? 'ring-4 ring-[#C8102E]' : ''
+              }`}
             >
               {isListening ? (
                 <MicOff className="relative z-10 h-8 w-8 text-[#C8102E]" aria-hidden="true" />
@@ -190,7 +301,7 @@ export function VelayVoiceModule({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-md bg-[#C8102E] px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#FFFFFF]">
-                  VelayVoice
+                  {isListening ? 'VelayVoice · Grabando' : 'VelayVoice'}
                 </span>
                 <span className="rounded-md bg-[#FFFFFF]/15 px-2 py-0.5 text-[10px] font-semibold text-[#F7F5F0]">
                   Simulación demostrativa · Confirmación humana obligatoria
@@ -199,9 +310,10 @@ export function VelayVoiceModule({
               <h2 className="font-display mt-1.5 text-xl font-bold sm:text-2xl">
                 «Cuéntanos cómo atenderás hoy»
               </h2>
-              <p className="mt-0.5 text-xs text-[#F7F5F0]/80">
-                Habla o escribe tu horario, cupos y platos del día. Ningún dato operativo
-                se modifica sin tu aprobación explícita.
+              <p className="mt-0.5 text-xs text-[#F7F5F0]/85">
+                {voiceStatus
+                  ? voiceStatus
+                  : 'Toca la esfera del micrófono para hablar (Chrome/Edge) o escribe tu horario, cupos y platos del día.'}
               </p>
             </div>
           </div>
@@ -407,7 +519,12 @@ export function VelayVoiceModule({
 
           {/* PASO 3: Revisión humana */}
           {isEditingStep3 && (
-            <div className="glass-data-plate rounded-2xl p-4">
+            <div
+              ref={step3Ref}
+              className={`glass-data-plate rounded-2xl p-4 transition-all ${
+                highlightStep3 ? 'ring-2 ring-[#C8102E]' : ''
+              }`}
+            >
               <h3 className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#191919]">
                 <ShieldCheck className="h-4 w-4 text-[#C8102E]" aria-hidden="true" />
                 3) Revisión humana — corrige cualquier campo antes de confirmar
@@ -451,6 +568,7 @@ export function VelayVoiceModule({
                     Cupos disponibles
                   </label>
                   <input
+                    ref={spotsInputRef}
                     id="vv-cap"
                     type="number"
                     min={0}
@@ -583,7 +701,7 @@ export function VelayVoiceModule({
               </button>
               <button
                 type="button"
-                onClick={() => setIsEditingStep3(true)}
+                onClick={handleFocusStep3}
                 className="vr-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-3 text-xs"
               >
                 <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />

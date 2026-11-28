@@ -17,7 +17,8 @@ export function BookingsView({
   onGoToHost,
   onGoToDiscover,
 }: BookingsViewProps) {
-  const { places, bookings, cancelBooking, completeBooking } = useAvailability()
+  const { places, bookings, cancelBooking, completeBooking, language } = useAvailability()
+  const en = language === 'en'
 
   const upcoming = bookings.filter(
     (b) => b.status === 'Pendiente' || b.status === 'Confirmada',
@@ -31,14 +32,17 @@ export function BookingsView({
       <div className="mx-auto max-w-[1440px] space-y-6 px-4 sm:px-6">
         <div>
           <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#C8102E]">
-            Gestión de reservas · Retención y liberación de cupos
+            {en
+              ? 'Booking Management · Spot Holding & Release'
+              : 'Gestión de reservas · Retención y liberación de cupos'}
           </span>
           <h1 className="font-display mt-1 text-3xl font-bold text-[#191919]">
-            Mis reservas y próximas visitas
+            {en ? 'My Bookings & Upcoming Visits' : 'Mis reservas y próximas visitas'}
           </h1>
           <p className="mt-1 text-sm text-[#191919]/75">
-            Las solicitudes permanecen en <strong>Pendiente</strong> (con retención
-            temporal de cupos) hasta confirmación del anfitrión en VelayHost.
+            {en
+              ? 'Requests remain in Pending status (with temporary spot hold) until confirmed by the rural host in VelayHost.'
+              : 'Las solicitudes permanecen en Pendiente (con retención temporal de cupos) hasta confirmación del anfitrión en VelayHost.'}
           </p>
         </div>
 

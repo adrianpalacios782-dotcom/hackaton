@@ -16,6 +16,7 @@ import {
   useAvailability,
 } from '../state/availabilityStore'
 import type { Place, PlaceCategory, Zone } from '../types/velay'
+import { calculateDistanceKm } from '../utils/velayMatch'
 import { formatRelativeTime } from '../utils/velayVoiceParser'
 import { OperationalStatusBadge } from './StatusBadge'
 
@@ -35,7 +36,8 @@ export function ExploreMapView({
   initialQuery,
   onOpenPlace,
 }: ExploreMapViewProps) {
-  const { places, favoriteIds, toggleFavorite } = useAvailability()
+  const { places, favoriteIds, toggleFavorite, language } = useAvailability()
+  const en = language === 'en'
 
   const [viewMode, setViewMode] = useState<'split' | 'list'>('split')
   const [query, setQuery] = useState(initialQuery?.query ?? '')
@@ -49,11 +51,39 @@ export function ExploreMapView({
   const [onlyAvailable, setOnlyAvailable] = useState(false)
   const [onlyEmerging, setOnlyEmerging] = useState(false)
   const [selectedPinId, setSelectedPinId] = useState<string>(places[0]?.id ?? '')
-  const [geoState, setGeoState] = useState<'idle' | 'prompt' | 'granted' | 'denied'>('idle')
+  const [geoState, setGeoState] = useState<'idle' | 'prompt' | 'locating' | 'granted' | 'denied'>('idle')
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null)
+  const [geoMessage, setGeoMessage] = useState<string | null>(null)
+
+  const handleRequestLocation = () => {
+    setGeoMessage(null)
+    if (!navigator.geolocation) {
+      setGeoState('denied')
+      setGeoMessage('Tu navegador no soporta geolocalización. Continuamos mostrando toda la ruta.')
+      return
+    }
+    setGeoState('locating')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        })
+        setGeoState('granted')
+        setGeoMessage('Ubicación obtenida: resultados ordenados por proximidad real.')
+      },
+      () => {
+        setGeoState('denied')
+        setUserCoords(null)
+        setGeoMessage('No se autorizó la ubicación GPS. Mostramos el orden editorial estándar.')
+      },
+      { enableHighAccuracy: false, timeout: 8000 },
+    )
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return places.filter((p) => {
+    const list = places.filter((p) => {
       if (zone !== 'Todas' && p.zone !== zone) return false
       if (category !== 'Todas' && p.category !== category) return false
       if (p.pricePerPersonBs > maxBudget) return false
@@ -73,7 +103,16 @@ export function ExploreMapView({
       }
       return true
     })
-  }, [places, query, zone, category, maxBudget, onlyAvailable, onlyEmerging, partySize])
+
+    if (userCoords) {
+      return [...list].sort(
+        (a, b) =>
+          calculateDistanceKm(userCoords, a.coordinates) -
+          calculateDistanceKm(userCoords, b.coordinates),
+      )
+    }
+    return list
+  }, [places, query, zone, category, maxBudget, onlyAvailable, onlyEmerging, partySize, userCoords])
 
   const selectedPin =
     filtered.find((p) => p.id === selectedPinId) ?? filtered[0] ?? places[0]
@@ -99,21 +138,39 @@ export function ExploreMapView({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#C8102E]">
-              Exploración turística · Bolivia / Tarija
+              {en
+                ? 'Rural Exploration · Bolivia / Tarija'
+                : 'Exploración turística · Bolivia / Tarija'}
             </span>
             <h1 className="font-display mt-1 text-3xl font-bold text-[#191919]">
-              Mapa y disponibilidad en San Lorenzo y Tomatitas
+              {en
+                ? 'Interactive Map & Live Availability in San Lorenzo & Tomatitas'
+                : 'Mapa y disponibilidad en San Lorenzo y Tomatitas'}
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setGeoState(geoState === 'idle' ? 'prompt' : 'idle')}
+              onClick={() => {
+                if (geoState === 'granted') {
+                  setUserCoords(null)
+                  setGeoState('idle')
+                  setGeoMessage(null)
+                } else {
+                  setGeoState(geoState === 'prompt' ? 'idle' : 'prompt')
+                }
+              }}
               className="vr-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs"
             >
               <LocateFixed className="h-3.5 w-3.5 text-[#C8102E]" aria-hidden="true" />
-              {geoState === 'granted' ? 'Ubicación activa (Tarija)' : 'Usar mi ubicación'}
+              {geoState === 'locating'
+                ? 'Obteniendo GPS...'
+                : geoState === 'granted'
+                  ? 'Ordenado por distancia · Desactivar'
+                  : en
+                    ? 'Use my location'
+                    : 'Usar mi ubicación'}
             </button>
 
             <div className="glass-mirror-paper inline-flex rounded-xl p-1">
@@ -156,19 +213,28 @@ export function ExploreMapView({
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setGeoState('granted')}
+                onClick={handleRequestLocation}
                 className="glass-mirror-red rounded-xl px-3.5 py-2 text-xs"
               >
                 Autorizar ubicación
               </button>
               <button
                 type="button"
-                onClick={() => setGeoState('denied')}
+                onClick={() => {
+                  setGeoState('idle')
+                  setGeoMessage(null)
+                }}
                 className="vr-btn-secondary rounded-xl px-3.5 py-2 text-xs"
               >
                 Continuar sin GPS
               </button>
             </div>
+          </div>
+        )}
+
+        {geoMessage && geoState !== 'prompt' && (
+          <div className="rounded-xl border border-[#191919]/15 bg-[#EAE5DC] px-4 py-2 text-xs font-semibold text-[#191919]">
+            {geoMessage}
           </div>
         )}
 
@@ -502,6 +568,9 @@ export function ExploreMapView({
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-bold text-[#191919]/70">
                         {place.communityName}
+                        {userCoords
+                          ? ` · a ${calculateDistanceKm(userCoords, place.coordinates)} km`
+                          : ''}
                       </span>
                       <span className="inline-flex items-center gap-1 font-display font-bold text-[#191919]">
                         <Star className="h-3.5 w-3.5 fill-[#C8102E] text-[#C8102E]" aria-hidden="true" />

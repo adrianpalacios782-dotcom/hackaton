@@ -22,7 +22,8 @@ const RANKING_TABS = [
 type RankingTabId = (typeof RANKING_TABS)[number]['id']
 
 export function Top10View({ onOpenPlace }: Top10ViewProps) {
-  const { places } = useAvailability()
+  const { places, language } = useAvailability()
+  const en = language === 'en'
   const [tab, setTab] = useState<RankingTabId>('bolivia')
 
   const ranked = useMemo(() => {
@@ -58,10 +59,14 @@ export function Top10View({ onOpenPlace }: Top10ViewProps) {
           <div>
             <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-[#C8102E]">
               <Trophy className="h-4 w-4" aria-hidden="true" />
-              Ranking orgánico · Sin venta de posiciones
+              {en
+                ? 'Organic Ranking · No Paid Positions'
+                : 'Ranking orgánico · Sin venta de posiciones'}
             </span>
             <h1 className="font-display mt-2 text-4xl font-bold sm:text-5xl">
-              Top 10 — Experiencias que no puedes perderte
+              {en
+                ? 'Top 10 — Experiences you cannot miss'
+                : 'Top 10 — Experiencias que no puedes perderte'}
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-[#F7F5F0]/80">
               Si existen menos de diez resultados válidos con datos vigentes, mostramos
