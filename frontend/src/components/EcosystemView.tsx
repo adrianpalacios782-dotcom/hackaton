@@ -13,6 +13,86 @@ import { useAvailability } from '../state/availabilityStore'
 import { ContributionStatusBadge } from './StatusBadge'
 
 type EcoTab = 'admin' | 'impact' | 'business' | 'global'
+type GlobalPreviewLang = 'es' | 'en' | 'pt' | 'fr' | 'de' | 'it'
+
+const GLOBAL_LANG_CONTENT: Record<
+  GlobalPreviewLang,
+  {
+    code: string
+    label: string
+    badge: string
+    headline: string
+    subtitle: string
+    exploreCta: string
+    aiCta: string
+    isFuturePreview?: boolean
+  }
+> = {
+  es: {
+    code: 'ES',
+    label: 'ES',
+    badge: 'VelayGlobal · Acceso web inmediato sin descargar app',
+    headline: 'Bienvenido a Bolivia. Más allá de lo conocido.',
+    subtitle:
+      'Landing internacional para códigos QR en aeropuertos, terminales, hoteles y agencias: experiencias rurales con disponibilidad actualizada.',
+    exploreCta: 'Explorar ahora',
+    aiCta: 'Preguntar a VelayAI',
+  },
+  en: {
+    code: 'EN',
+    label: 'EN',
+    badge: 'VelayGlobal · Instant web access without downloading an app',
+    headline: 'Welcome to Bolivia. Go beyond the known.',
+    subtitle:
+      'International QR landing for airports, bus terminals, hotels and travel agencies: rural experiences with live confirmed availability.',
+    exploreCta: 'Explore Now',
+    aiCta: 'Ask VelayAI Assistant',
+  },
+  pt: {
+    code: 'PT',
+    label: 'PT (Próx.)',
+    badge: 'VelayGlobal · Vista prévia internacional (expansão futura)',
+    headline: 'Bem-vindo à Bolívia. Vá além do conhecido.',
+    subtitle:
+      'Acesso imediato via QR em aeroportos, hotéis e agências: vinhedos familiares, adegas artesanais e gastronomia rural com vagas reais.',
+    exploreCta: 'Explorar agora',
+    aiCta: 'Falar com VelayAI',
+    isFuturePreview: true,
+  },
+  fr: {
+    code: 'FR',
+    label: 'FR (Próx.)',
+    badge: 'VelayGlobal · Aperçu international (expansion future)',
+    headline: 'Bienvenue en Bolivie. Allez au-delà du connu.',
+    subtitle:
+      'Accès immédiat par QR dans les aéroports et hôtels : vignobles familiaux, caves artisanales et gastronomie rurale en temps réel.',
+    exploreCta: 'Explorer maintenant',
+    aiCta: 'Demander à VelayAI',
+    isFuturePreview: true,
+  },
+  de: {
+    code: 'DE',
+    label: 'DE (Próx.)',
+    badge: 'VelayGlobal · Internationale Vorschau (zukünftige Erweiterung)',
+    headline: 'Willkommen in Bolivien. Entdecke jenseits des Bekannten.',
+    subtitle:
+      'Sofortiger QR-Zugang an Flughäfen und Hotels: Familienweingüter, handwerkliche Kellereien und ländliche Küche mit Live-Verfügbarkeit.',
+    exploreCta: 'Jetzt entdecken',
+    aiCta: 'VelayAI fragen',
+    isFuturePreview: true,
+  },
+  it: {
+    code: 'IT',
+    label: 'IT (Próx.)',
+    badge: 'VelayGlobal · Anteprima internazionale (espansione futura)',
+    headline: 'Benvenuto in Bolivia. Vai oltre il conosciuto.',
+    subtitle:
+      'Accesso immediato tramite QR in aeroporti e hotel: vigneti familiari, cantine artigianali e cucina rurale con posti aggiornati.',
+    exploreCta: 'Esplora ora',
+    aiCta: 'Chiedi a VelayAI',
+    isFuturePreview: true,
+  },
+}
 
 interface EcosystemViewProps {
   onNavigateExplore: () => void
@@ -23,8 +103,19 @@ export function EcosystemView({
   onNavigateExplore,
   onOpenAI,
 }: EcosystemViewProps) {
-  const { places, bookings, contributions, moderateContribution } = useAvailability()
+  const { places, bookings, contributions, moderateContribution, language, setLanguage } =
+    useAvailability()
   const [tab, setTab] = useState<EcoTab>('admin')
+  const [globalLang, setGlobalLang] = useState<GlobalPreviewLang>(language)
+
+  const activeGlobalCopy = GLOBAL_LANG_CONTENT[globalLang]
+
+  const handleSelectGlobalLang = (lang: GlobalPreviewLang) => {
+    setGlobalLang(lang)
+    if (lang === 'es' || lang === 'en') {
+      setLanguage(lang)
+    }
+  }
 
   // Configurador comercial VelayBoost
   const [campaignPlaceId, setCampaignPlaceId] = useState(places[4]?.id ?? places[0].id)
@@ -432,31 +523,43 @@ export function EcosystemView({
               <div className="relative z-10 flex flex-col justify-between gap-6 p-6 text-[#FFFFFF] sm:p-10">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="glass-mirror-smoked rounded-full px-3.5 py-1.5 text-xs font-bold">
-                    VelayGlobal · Acceso web sin descargar app
+                    {activeGlobalCopy.badge}
                   </span>
-                  <div className="glass-mirror-smoked flex flex-wrap gap-1 rounded-xl p-1 text-[11px] font-bold">
-                    {['ES', 'EN', 'PT (Próx.)', 'FR (Próx.)', 'DE (Próx.)', 'IT (Próx.)'].map(
-                      (lang, idx) => (
-                        <span
-                          key={lang}
-                          className={`rounded-lg px-2 py-1 ${
-                            idx <= 1 ? 'bg-[#C8102E] text-[#FFFFFF]' : 'text-[#F7F5F0]/65'
-                          }`}
-                        >
-                          {lang}
-                        </span>
-                      ),
+                  <div
+                    role="group"
+                    aria-label="Selector de idioma VelayGlobal"
+                    className="glass-mirror-smoked flex flex-wrap gap-1 rounded-xl p-1 text-[11px] font-bold"
+                  >
+                    {(Object.keys(GLOBAL_LANG_CONTENT) as GlobalPreviewLang[]).map(
+                      (langKey) => {
+                        const item = GLOBAL_LANG_CONTENT[langKey]
+                        const isSelected = globalLang === langKey
+                        return (
+                          <button
+                            key={langKey}
+                            type="button"
+                            onClick={() => handleSelectGlobalLang(langKey)}
+                            aria-pressed={isSelected}
+                            className={`rounded-lg px-2.5 py-1 transition-colors ${
+                              isSelected
+                                ? 'bg-[#C8102E] text-[#FFFFFF]'
+                                : 'text-[#F7F5F0]/80 hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        )
+                      },
                     )}
                   </div>
                 </div>
 
                 <div className="max-w-2xl">
                   <h2 className="font-display text-4xl font-bold sm:text-5xl">
-                    Welcome to Bolivia. Go beyond the known.
+                    {activeGlobalCopy.headline}
                   </h2>
                   <p className="mt-2 text-sm text-[#F7F5F0]/90">
-                    Landing internacional para códigos QR en aeropuertos, terminales,
-                    hoteles y agencias: experiencias rurales con disponibilidad actualizada.
+                    {activeGlobalCopy.subtitle}
                   </p>
                   <div className="mt-5 flex flex-wrap gap-3">
                     <button
@@ -464,14 +567,14 @@ export function EcosystemView({
                       onClick={onNavigateExplore}
                       className="glass-mirror-red rounded-xl px-5 py-3 text-xs"
                     >
-                      Explore Now · Explorar ahora
+                      {activeGlobalCopy.exploreCta}
                     </button>
                     <button
                       type="button"
                       onClick={onOpenAI}
                       className="glass-mirror-smoked rounded-xl px-5 py-3 text-xs font-bold text-[#FFFFFF]"
                     >
-                      Ask VelayAI Assistant
+                      {activeGlobalCopy.aiCta}
                     </button>
                   </div>
                 </div>
